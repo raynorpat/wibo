@@ -1,6 +1,7 @@
 #include "processes.h"
 
 #include "common.h"
+#include "files.h"
 #include "handles.h"
 #include "kernel32/internal.h"
 
@@ -99,6 +100,20 @@ int spawnProcess(char *const argv[], char *const envp[], SpawnProcessInfo &info)
 	if (rc != 0) {
 		return rc;
 	}
+	// Propagate the parent's SetStdHandle redirections onto the child's
+	// fd 0/1/2, mirroring the Linux fork()+dup2()+execve() path. macOS has
+	// no fork-and-run-code primitive, so do it with spawn file actions.
+	// Without this, shell-style redirection in a cmd-stub-like parent (and,
+	// crucially, captured output of tools that re-exec helpers — e.g.
+	// cl386 -> cl.exe -> c1.exe, or midl -> cl.exe) never reaches the child
+	// or its grandchildren, and leaks to wibo's own stdout instead.
+	posix_spawn_file_actions_t actions;
+	int actionsRc = posix_spawn_file_actions_init(&actions);
+	if (actionsRc == 0) {
+		for (const auto &m : files::collectStdHandleChildFds()) {
+			posix_spawn_file_actions_adddup2(&actions, m.first, m.second);
+		}
+	}
 	sigset_t mask;
 	sigemptyset(&mask);
 	rc = posix_spawnattr_setsigmask(&attr, &mask);
@@ -107,7 +122,10 @@ int spawnProcess(char *const argv[], char *const envp[], SpawnProcessInfo &info)
 	}
 	pid_t pid = -1;
 	if (rc == 0) {
-		rc = posix_spawn(&pid, path.c_str(), nullptr, &attr, argv, envp);
+		rc = posix_spawn(&pid, path.c_str(), actionsRc == 0 ? &actions : nullptr, &attr, argv, envp);
+	}
+	if (actionsRc == 0) {
+		posix_spawn_file_actions_destroy(&actions);
 	}
 	posix_spawnattr_destroy(&attr);
 	if (rc != 0) {

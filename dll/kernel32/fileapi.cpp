@@ -1785,6 +1785,49 @@ UINT WINAPI GetTempFileNameA(LPCSTR lpPathName, LPCSTR lpPrefixString, UINT uUni
 	return uUnique;
 }
 
+UINT WINAPI GetTempFileNameW(LPCWSTR lpPathName, LPCWSTR lpPrefixString, UINT uUnique, LPWSTR lpTempFileName) {
+	HOST_CONTEXT_GUARD();
+	DEBUG_LOG("GetTempFileNameW(%p, %p, %u)\n", lpPathName, lpPrefixString, uUnique);
+	if (!lpPathName || !lpPrefixString || !lpTempFileName) {
+		setLastError(ERROR_INVALID_PARAMETER);
+		return 0;
+	}
+	std::string pathName = wideStringToString(lpPathName);
+	std::string prefix = wideStringToString(lpPrefixString);
+	char narrow[MAX_PATH];
+	narrow[0] = '\0';
+	UINT ret = GetTempFileNameA(pathName.c_str(), prefix.c_str(), uUnique, narrow);
+	if (ret == 0) {
+		return 0; // GetTempFileNameA already set the error
+	}
+	auto wide = stringToWideString(narrow);
+	size_t len = std::min<size_t>(wstrlen(wide.data()), MAX_PATH - 1);
+	wstrncpy(lpTempFileName, wide.data(), len + 1);
+	lpTempFileName[len] = 0;
+	return ret;
+}
+
+DWORD WINAPI GetTempPathW(DWORD nBufferLength, LPWSTR lpBuffer) {
+	HOST_CONTEXT_GUARD();
+	DEBUG_LOG("GetTempPathW(%u, %p)\n", nBufferLength, lpBuffer);
+	char narrow[MAX_PATH];
+	DWORD n = GetTempPathA(MAX_PATH, narrow);
+	if (n == 0) {
+		return 0;
+	}
+	auto wide = stringToWideString(narrow);
+	size_t len = wstrlen(wide.data());
+	if (nBufferLength == 0 || lpBuffer == nullptr) {
+		return static_cast<DWORD>(len + 1);
+	}
+	if (len + 1 > nBufferLength) {
+		setLastError(ERROR_INSUFFICIENT_BUFFER);
+		return static_cast<DWORD>(len + 1);
+	}
+	wstrncpy(lpBuffer, wide.data(), len + 1);
+	return static_cast<DWORD>(len);
+}
+
 DWORD WINAPI GetTempPathA(DWORD nBufferLength, LPSTR lpBuffer) {
 	HOST_CONTEXT_GUARD();
 	DEBUG_LOG("GetTempPathA(%u, %p)\n", nBufferLength, lpBuffer);

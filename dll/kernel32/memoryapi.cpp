@@ -385,10 +385,11 @@ static LPVOID mapViewOfFileInternal(Pin<MappingObject> mapping, DWORD dwDesiredA
 	view.protect = desiredAccessToProtect(dwDesiredAccess, protect);
 	view.allocationProtect = protect;
 	view.type = MEM_MAPPED;
-	view.managed = reservedMapping;
-	if (reservedMapping) {
-		wibo::heap::registerViewRange(mapBase, mapLength, protect, view.protect);
-	}
+	// Record every view (including fixed-base ones, e.g. precompiled-header
+	// mappings at a required address) in the heap's mapping table so a later
+	// VirtualAlloc(NULL, ...) won't hand back an address that overlaps it.
+	view.managed = true;
+	wibo::heap::registerViewRange(mapBase, mapLength, protect, view.protect);
 	{
 		std::lock_guard guard(g_viewInfoMutex);
 		g_viewInfo.emplace(view.viewBase, std::move(view));

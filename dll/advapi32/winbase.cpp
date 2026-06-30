@@ -183,4 +183,88 @@ BOOL WINAPI GetUserNameW(LPWSTR lpBuffer, LPDWORD pcbBuffer) {
 	return TRUE;
 }
 
+// Heuristic Unicode-text detection, ported from Wine's RtlIsTextUnicode.
+// NT4 mc.exe calls this to decide whether a .mc source is UTF-16 or ANSI.
+BOOL WINAPI IsTextUnicode(const void *lpv, int iSize, int *lpiResult) {
+	DEBUG_LOG("IsTextUnicode(%p, %d, %p)\n", lpv, iSize, lpiResult);
+	constexpr int IS_TEXT_UNICODE_STATISTICS = 0x0002;
+	constexpr int IS_TEXT_UNICODE_CONTROLS = 0x0004;
+	constexpr int IS_TEXT_UNICODE_SIGNATURE = 0x0008;
+	constexpr int IS_TEXT_UNICODE_REVERSE_SIGNATURE = 0x0080;
+	constexpr int IS_TEXT_UNICODE_ODD_LENGTH = 0x0200;
+	constexpr int IS_TEXT_UNICODE_NULL_BYTES = 0x1000;
+	constexpr int IS_TEXT_UNICODE_REVERSE_MASK = 0x00F0;
+	constexpr int IS_TEXT_UNICODE_NOT_UNICODE_MASK = 0x0F00;
+	constexpr int IS_TEXT_UNICODE_NOT_ASCII_MASK = 0xF000;
+
+	const WCHAR *s = static_cast<const WCHAR *>(lpv);
+	unsigned int flags = ~0U;
+	unsigned int out = 0;
+
+	if (iSize < static_cast<int>(sizeof(WCHAR))) {
+		if (lpiResult) {
+			*lpiResult = 0;
+		}
+		return FALSE;
+	}
+	if (lpiResult) {
+		flags = static_cast<unsigned int>(*lpiResult);
+	}
+
+	if ((flags & IS_TEXT_UNICODE_ODD_LENGTH) && (iSize & 1)) {
+		out |= IS_TEXT_UNICODE_ODD_LENGTH;
+	}
+	// Windows trims a trailing NUL byte before the byte-pattern tests.
+	if (static_cast<const char *>(lpv)[iSize - 1] == 0) {
+		iSize--;
+	}
+	int len = iSize / static_cast<int>(sizeof(WCHAR));
+	if (len > 256) {
+		len = 256; // Windows only inspects the first 256 code units
+	}
+
+	if ((flags & IS_TEXT_UNICODE_SIGNATURE) && len > 0 && s[0] == 0xFEFF) {
+		out |= IS_TEXT_UNICODE_SIGNATURE;
+	}
+	if ((flags & IS_TEXT_UNICODE_REVERSE_SIGNATURE) && len > 0 && s[0] == 0xFFFE) {
+		out |= IS_TEXT_UNICODE_REVERSE_SIGNATURE;
+	}
+	if (flags & IS_TEXT_UNICODE_STATISTICS) {
+		int ascii = 0;
+		for (int i = 0; i < len; i++) {
+			if (s[i] <= 0xFF) {
+				ascii++;
+			}
+		}
+		if (ascii > len / 2) {
+			out |= IS_TEXT_UNICODE_STATISTICS;
+		}
+	}
+	if (flags & IS_TEXT_UNICODE_NULL_BYTES) {
+		for (int i = 0; i < len; i++) {
+			if (!(s[i] & 0xFF) || !(s[i] >> 8)) {
+				out |= IS_TEXT_UNICODE_NULL_BYTES;
+				break;
+			}
+		}
+	}
+	if (flags & IS_TEXT_UNICODE_CONTROLS) {
+		for (int i = 0; i < len; i++) {
+			WCHAR c = s[i];
+			if (c == u'\r' || c == u'\n' || c == u'\t' || c == u' ' || c == 0x3000) {
+				out |= IS_TEXT_UNICODE_CONTROLS;
+				break;
+			}
+		}
+	}
+
+	if (lpiResult) {
+		*lpiResult = static_cast<int>(out);
+	}
+	if (out & (IS_TEXT_UNICODE_NOT_UNICODE_MASK | IS_TEXT_UNICODE_NOT_ASCII_MASK | IS_TEXT_UNICODE_REVERSE_MASK)) {
+		return FALSE;
+	}
+	return out != 0;
+}
+
 } // namespace advapi32

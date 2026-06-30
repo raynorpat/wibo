@@ -334,6 +334,33 @@ BOOL setStdHandle(DWORD nStdHandle, HANDLE hHandle) {
 	return 1; // success
 }
 
+std::vector<std::pair<int, int>> collectStdHandleChildFds() {
+	// Resolve wibo's SetStdHandle-tracked HANDLEs to (sourceFd, targetFd)
+	// dup pairs. Only include a mapping when the HANDLE is backed by a
+	// FileObject whose underlying fd differs from the target std fd.
+	struct Mapping {
+		HANDLE h;
+		int target;
+	};
+	const Mapping map[] = {
+		{stdinHandle, STDIN_FILENO},
+		{stdoutHandle, STDOUT_FILENO},
+		{stderrHandle, STDERR_FILENO},
+	};
+	std::vector<std::pair<int, int>> result;
+	for (const auto &m : map) {
+		if (m.h == NO_HANDLE || m.h == INVALID_HANDLE_VALUE) {
+			continue;
+		}
+		auto file = wibo::handles().getAs<FileObject>(m.h);
+		if (!file || file->fd < 0 || file->fd == m.target) {
+			continue;
+		}
+		result.emplace_back(file->fd, m.target);
+	}
+	return result;
+}
+
 void init() {
 	signal(SIGPIPE, SIG_IGN);
 	auto &handles = wibo::handles();

@@ -29,6 +29,7 @@
 
 extern const wibo::ModuleStub lib_advapi32;
 extern const wibo::ModuleStub lib_bcrypt;
+extern const wibo::ModuleStub lib_imagehlp;
 extern const wibo::ModuleStub lib_kernel32;
 extern const wibo::ModuleStub lib_lmgr;
 extern const wibo::ModuleStub lib_mscoree;
@@ -63,7 +64,8 @@ template <size_t Index> void stubThunk();
 
 namespace {
 
-const std::array<std::pair<std::string_view, std::string_view>, 18> kApiSet = {
+const std::array<std::pair<std::string_view, std::string_view>, 19> kApiSet = {
+	std::pair{"msvcrt40.dll", "msvcrt.dll"},
 	std::pair{"api-ms-win-core-crt-l1-1-0.dll", "msvcrt.dll"},
 	std::pair{"api-ms-win-core-crt-l2-1-0.dll", "msvcrt.dll"},
 	std::pair{"api-ms-win-crt-conio-l1-1-0.dll", "msvcrt.dll"},
@@ -202,8 +204,8 @@ LockedRegistry registry() {
 	if (!reg.initialized) {
 		reg.initialized = true;
 		const wibo::ModuleStub *builtins[] = {
-			&lib_advapi32, &lib_bcrypt, &lib_kernel32, &lib_lmgr,	   &lib_mscoree, &lib_ntdll,
-			&lib_ole32,	   &lib_rpcrt4, &lib_user32,   &lib_vcruntime, &lib_version, &lib_ws2,
+			&lib_advapi32, &lib_bcrypt,	  &lib_imagehlp, &lib_kernel32,  &lib_lmgr,	  &lib_mscoree, &lib_ntdll,
+			&lib_ole32,	   &lib_rpcrt4,	  &lib_user32,	 &lib_vcruntime, &lib_version, &lib_ws2,
 #if WIBO_HAS_MSVCRT
 			&lib_msvcrt,
 #endif

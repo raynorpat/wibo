@@ -688,11 +688,72 @@ def emit_cc_thunk64(f: FuncInfo | TypedefInfo, lines: List[str]):
         host_to_guest = False
 
     if f.variadic:
-        # Variadic functions are not yet supported for calling convention conversion.
+        # Variadic functions: only cdecl is supported.
         assert f.source_cc == CallingConv.C and f.target_cc == CallingConv.C, (
             "Variadic functions must be cdecl"
         )
-        lines.append(f"\tjmp {call_target}")
+        if host_to_guest:
+            # No real shim relies on host->guest variadic calls; the only such
+            # callee is a stub, so the simple passthrough is fine.
+            lines.append(f"\tjmp {call_target}")
+            return
+        # Guest->host variadic (e.g. wsprintfA). The codegen cannot know the
+        # variadic argument count, so copy the named args plus a bounded window
+        # of trailing dwords from the guest stack into the System V ABI
+        # (rdi,rsi,rdx,rcx,r8,r9 then stack), zero-extended to 64 bits. The host
+        # callee's va_start/va_arg then reads them correctly. Surplus slots are
+        # harmless: they read adjacent guest-stack words the format never
+        # consumes.
+        SYSV_INT_REGS = ["rdi", "rsi", "rdx", "rcx", "r8", "r9"]
+        VARARG_WINDOW = 8
+        total = len(f.args) + VARARG_WINDOW
+        reg_count = min(total, len(SYSV_INT_REGS))
+        stack_count = total - reg_count
+        alloc = (stack_count * 8 + 15) & ~15
+
+        lines.append(".code32")
+        lines.append("\tpush ebp")
+        lines.append("\tpush esi")
+        lines.append("\tpush edi")
+        lines.append("\tpush ebx")
+        lines.append("\tmov ebx, fs:[TEB_SELF]")
+        if sys.platform != "darwin":
+            lines.append("\tmov di, fs")
+            lines.append("\tmov word ptr [ebx+TEB_FS_SEL], di")
+        lines.append("\tLJMP64 ebx")
+        if sys.platform != "darwin":
+            lines.append("\tmov r9, qword ptr [rbx+TEB_FSBASE]")
+            lines.append("\tWRITE_FSBASE r9, rbx")
+        # Guest arg i (4 bytes) lives at [r10 + 20 + i*4] (16 saved regs + retaddr).
+        lines.append("\tmov r10, rsp")
+        lines.append("\tmov rbp, qword ptr [rbx+TEB_SP]")
+        lines.append("\tmov qword ptr [rbx+TEB_SP], rsp")
+        lines.append("\tmov rsp, rbp")
+        if alloc > 0:
+            lines.append(f"\tsub rsp, {alloc}")
+        lines.append("\tand rsp, ~15")
+        for i in range(total):
+            src = 20 + i * 4
+            if i < reg_count:
+                reg32 = _x64_register_by_slot_size(SYSV_INT_REGS[i], 4)
+                lines.append(f"\tmov {reg32}, dword ptr [r10+{src}]")
+            else:
+                lines.append(f"\tmov eax, dword ptr [r10+{src}]")
+                lines.append(f"\tmov qword ptr [rsp+{(i - reg_count) * 8}], rax")
+        # System V varargs: al = number of vector registers used (none here).
+        lines.append("\tmov al, 0")
+        lines.append(f"\tcall {call_target}")
+        lines.append("\tmov rsp, qword ptr [rbx+TEB_SP]")
+        lines.append("\tmov qword ptr [rbx+TEB_SP], rbp")
+        lines.append("\tLJMP32 rbx")
+        if sys.platform != "darwin":
+            lines.append("\tmov di, word ptr [ebx+TEB_FS_SEL]")
+            lines.append("\tmov fs, di")
+        lines.append("\tpop ebx")
+        lines.append("\tpop edi")
+        lines.append("\tpop esi")
+        lines.append("\tpop ebp")
+        lines.append("\tret")
         return
 
     source_layout = compute_arg_layout(

@@ -11,5 +11,11 @@ HKL WINAPI GetKeyboardLayout(DWORD idThread);
 HWINSTA WINAPI GetProcessWindowStation();
 BOOL WINAPI GetUserObjectInformationA(HANDLE hObj, int nIndex, PVOID pvInfo, DWORD nLength, LPDWORD lpnLengthNeeded);
 HWND WINAPI GetActiveWindow();
+LPSTR WINAPI CharNextA(LPCSTR lpsz);
+LPSTR WINAPI CharPrevA(LPCSTR lpszStart, LPCSTR lpszCurrent);
+LPWSTR WINAPI CharNextW(LPCWSTR lpsz);
+LPWSTR WINAPI CharPrevW(LPCWSTR lpszStart, LPCWSTR lpszCurrent);
+DWORD WINAPI CharUpperBuffW(LPWSTR lpsz, DWORD cchLength);
+int CDECL_NO_CONV wsprintfA(LPSTR lpOut, LPCSTR lpFmt, ...);
 
 } // namespace user32

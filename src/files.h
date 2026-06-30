@@ -7,6 +7,8 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 
 using kernel32::FileObject;
 
@@ -27,6 +29,11 @@ IOResult write(FileObject *file, const void *buffer, size_t bytesToWrite, const 
 			   bool updateFilePointer);
 HANDLE getStdHandle(DWORD nStdHandle);
 BOOL setStdHandle(DWORD nStdHandle, HANDLE hHandle);
+// The (sourceFd, targetFd) dup mappings that propagate wibo's SetStdHandle
+// redirections onto a child's fd 0/1/2. Exposed for the posix_spawn path
+// (no fork()+exec window): feed each pair to posix_spawn_file_actions_adddup2
+// so the same redirection — and thus inheritance by grandchildren — happens.
+std::vector<std::pair<int, int>> collectStdHandleChildFds();
 std::optional<std::filesystem::path> findCaseInsensitiveFile(const std::filesystem::path &directory,
 															 const std::string &filename);
 std::filesystem::path canonicalPath(const std::filesystem::path &path);
