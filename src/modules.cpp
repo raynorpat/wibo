@@ -64,7 +64,8 @@ template <size_t Index> void stubThunk();
 
 namespace {
 
-const std::array<std::pair<std::string_view, std::string_view>, 19> kApiSet = {
+const std::array<std::pair<std::string_view, std::string_view>, 20> kApiSet = {
+	std::pair{"msvcrt20.dll", "msvcrt.dll"},
 	std::pair{"msvcrt40.dll", "msvcrt.dll"},
 	std::pair{"api-ms-win-core-crt-l1-1-0.dll", "msvcrt.dll"},
 	std::pair{"api-ms-win-core-crt-l2-1-0.dll", "msvcrt.dll"},
